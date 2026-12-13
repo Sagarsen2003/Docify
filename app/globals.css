@@ -574,10 +574,20 @@ footer button {
 }
 .privacy {
   width: min(92%, 460px);
+  max-height: calc(100svh - 32px);
   margin: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
   color: inherit;
   background: #f8fbff99;
   backdrop-filter: blur(14px);
+}
+.privacy::-webkit-scrollbar {
+  display: none;
+}
+.privacy::before {
+  inset: 0;
 }
 .privacy::backdrop {
   background: #161a2352;
