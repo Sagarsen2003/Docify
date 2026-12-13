@@ -1,6 +1,24 @@
 # Docify
 
-Docify is a Next.js App Router application with a FastAPI conversion service. It includes 12 tools, a searchable dashboard, favorites and a recent tools list. Browser storage holds tool identifiers only.
+Docify is a Next.js App Router application paired with a Python FastAPI conversion service. It provides 12 PDF and Office document tools behind a liquid-glass dashboard with tool search, favorites, and recent-tool tracking. Browser storage holds tool identifiers only (`docify:favorites` and `docify:recent`).
+
+**Live deployment:** [https://docify-psi.vercel.app](https://docify-psi.vercel.app)
+
+## How the site works
+
+Docify splits workloads between on-device browser processing and the FastAPI conversion backend so files that do not require server parsers stay completely on your device:
+
+1. **Dashboard & collections (`/`):** [Dashboard.tsx](components/Dashboard.tsx) and [Header.tsx](components/Header.tsx) render the 12 tools defined in [lib/tools.ts](lib/tools.ts) across **All tools**, **Favorites**, and **Recent** views with instant filtering (press `/` to focus search). Starred and recently opened tool slugs are stored only in `localStorage` (with automatic migration from older `glasspdf:*` keys); file names and contents are never saved. The footer shield opens a privacy dialog summarizing browser vs. server handling and lets you clear recent history.
+2. **Client-side previews & 5 browser-only tools (`/tool/[slug]`):** When you drop or select files in [Workspace.tsx](components/Workspace.tsx), the client validates file extensions and enforces a 50 MiB total selection limit. For PDFs and JPGs, [lib/pdf.ts](lib/pdf.ts) renders local page previews and page counts directly in the browser using `pdfjs-dist` (worker assets copied into `public/pdfjs/` by [next.config.ts](next.config.ts)) or `createImageBitmap` (up to 48 MP for JPGs). Five tools execute completely inside the browser and trigger an immediate download with zero network upload:
+   - **Merge PDF** (`pdf-lib`): combines two or more PDFs in your chosen order into `merged.pdf`.
+   - **Split PDF** (`pdf-lib`, `jszip`): splits by comma-separated page ranges (or every page individually when left blank) into a PDF or ZIP archive.
+   - **Edit PDF** ([Editor.tsx](components/Editor.tsx), `pdfjs-dist`, `pdf-lib`): renders pages onto a canvas so you can place colored, sized text annotations (mouse click or `Enter`, with undo); standard Helvetica text renders natively, and unsupported characters fall back to an embedded transparent PNG.
+   - **JPG to PDF** (`pdf-lib`, canvas): normalizes EXIF-oriented JPEGs and fits each image onto A4 pages (`Auto`, `Portrait`, or `Landscape`).
+   - **PDF to JPG** (`pdfjs-dist`, `jszip`): renders each PDF page to a JPEG image (`0.93` quality) and downloads either the single image or a ZIP archive.
+3. **Server-side conversions (`/api/*`):** The remaining 7 tools (**Compress PDF**, **PDF to Word**, **PDF to PowerPoint**, **PDF to Excel**, and **Word / PowerPoint / Excel to PDF**) upload the selected file via `multipart/form-data` `POST` in [lib/workspace.ts](lib/workspace.ts) only when you start processing:
+   - **Target origin resolution:** [lib/workspace.ts](lib/workspace.ts) reads `NEXT_PUBLIC_API_URL`, defaulting to `http://127.0.0.1:8000` for local development. When built on Vercel (`VERCEL=1`), [next.config.ts](next.config.ts) defaults `NEXT_PUBLIC_API_URL` to `""` so requests target same-origin `/api/*` routes, which [vercel.json](vercel.json) rewrites via Vercel Services to the containerized FastAPI backend.
+   - **Validation & isolation:** [backend/main.py](backend/main.py) verifies the `Content-Length` header, file extension, and magic bytes/OOXML structure (`%PDF-`, OLE2 header for `.doc`/`.ppt`/`.xls`, or inner XML entry with a 300 MiB expanded-zip guard for `.docx`/`.pptx`/`.xlsx`). Each request gets a fresh temporary directory that is deleted as soon as the response finishes streaming (or on any error). PDF-to-Office jobs accept up to 500 pages and allow up to 150 seconds per converter.
+   - **Execution engines:** Locally (`DOCIFY_WARM=1` by default), [backend/engines.py](backend/engines.py) and [backend/office.py](backend/office.py) keep a preloaded PDF worker process and a headless LibreOffice UNO pipe warm across requests. In the Vercel container ([backend/Dockerfile.vercel](backend/Dockerfile.vercel)), `DOCIFY_WARM=0` runs each job in a clean per-request process using `libreoffice-nogui` and `ghostscript`.
 
 ## Project layout
 
@@ -25,6 +43,8 @@ docify/
 │   ├── tools.ts
 │   └── workspace.ts
 ├── backend/
+│   ├── .dockerignore
+│   ├── Dockerfile.vercel
 │   ├── engines.py
 │   ├── main.py
 │   ├── office.py
@@ -41,7 +61,8 @@ docify/
 ├── playwright.config.ts
 ├── postcss.config.mjs
 ├── README.md
-└── tsconfig.json
+├── tsconfig.json
+└── vercel.json
 ```
 
 Next.js generates AGENTS.md and next-env.d.ts. The Next config copies the installed PDF.js worker, character maps, fonts and WebAssembly files to public/pdfjs. Generated dependencies, caches and browser test outputs are excluded above.
@@ -113,7 +134,7 @@ If your LibreOffice installation uses a separate Python interpreter with UNO sup
 
 All endpoints take multipart form field `file`. Compression also accepts `level` set to `low`, `medium` or `high`. The Office route accepts DOC, DOCX, PPT, PPTX, XLS and XLSX. The browser reads previews before any API transfer. Only starting a server conversion sends the file.
 
-The browser limits each selection to 50 MiB total. Server conversions accept one file up to 50 MiB, require a content length, and allow up to 150 seconds per converter. PDF-to-Office jobs accept up to 500 pages. The API runs two conversion jobs concurrently per worker and removes each temporary folder after the response or an error. Large images and many pages can still exhaust browser memory. Use unlocked documents. Scans need OCR before text extraction. Editing adds content to the page and does not change existing text. Rewriting a PDF can affect signatures, form fields and annotations.
+The browser limits each selection to 50 MiB total. Server conversions accept one file up to 50 MiB locally, require a content length, and allow up to 150 seconds per converter. PDF-to-Office jobs accept up to 500 pages. The API runs two conversion jobs concurrently per worker and removes each temporary folder after the response or an error. Large images and many pages can still exhaust browser memory. Use unlocked documents. Scans need OCR before text extraction. Editing adds content to the page and does not change existing text. Rewriting a PDF can affect signatures, form fields and annotations.
 
 ## Verification
 
@@ -135,6 +156,24 @@ npm.cmd test
 
 ## Deployment
 
-Set NEXT_PUBLIC_API_URL before building to the browser-accessible service origin without a trailing slash. Use an empty string for a same-origin reverse proxy serving /api. The default is http://127.0.0.1:8000. Set CORS_ORIGINS on the API to a comma-separated list of exact frontend origins. Build with `npm run build` and serve with `npm run start`.
+### Vercel (Services + Container backend)
+
+This repository is configured to deploy both the Next.js frontend and the FastAPI conversion backend together in one Vercel project using **Vercel Services** (Beta):
+
+- [vercel.json](vercel.json) defines `frontend` (`root: "."`, `framework: "nextjs"`) and `backend` (`root: "backend"`, `runtime: "container"`, `entrypoint: "Dockerfile.vercel"`), routing `/api/(.*)` to `backend` and all other routes to `frontend`.
+- [backend/Dockerfile.vercel](backend/Dockerfile.vercel) builds a `python:3.12-slim` image with `ghostscript`, `libreoffice-nogui`, fonts, and `backend/requirements.txt`, serving `uvicorn backend.main:app` on `${PORT:-80}` with `DOCIFY_WARM=0`.
+- [next.config.ts](next.config.ts) automatically sets `NEXT_PUBLIC_API_URL=""` during Vercel builds (`VERCEL=1`) when not overridden, keeping API requests same-origin.
+
+Deploy from the project root with the Vercel CLI:
+
+```powershell
+npx vercel --prod
+```
+
+> **Vercel platform limits:** On Vercel Functions, `/api/*` request and response payloads are capped at **4.5 MB** and execution duration defaults to **300s** (max on the Hobby plan). The 5 browser-only tools run on-device and are unaffected by server payload limits.
+
+### Self-hosted / separate origins
+
+Set `NEXT_PUBLIC_API_URL` before building to the browser-accessible service origin without a trailing slash. Use an empty string for a same-origin reverse proxy serving `/api`. The default is `http://127.0.0.1:8000`. Set `CORS_ORIGINS` on the API to a comma-separated list of exact frontend origins. Build with `npm run build` and serve with `npm run start`.
 
 The supplied configuration is for local use. Before exposing the API publicly, use HTTPS, access controls, rate limits, proxy body limits, and isolated, unprivileged workers with bounded memory, CPU, disk and network access. Configure proxy timeouts above the conversion timeout. Keep document parsers updated, clean stale temporary files after abnormal shutdowns and review the licenses of the conversion engines for your deployment.

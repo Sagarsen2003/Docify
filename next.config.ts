@@ -25,5 +25,8 @@ const config: NextConfig = {
   devIndicators: false,
   poweredByHeader: false,
   turbopack: { root: process.cwd() },
+  ...(process.env.VERCEL && process.env.NEXT_PUBLIC_API_URL === undefined
+    ? { env: { NEXT_PUBLIC_API_URL: "" } }
+    : {}),
 };
 export default config;
