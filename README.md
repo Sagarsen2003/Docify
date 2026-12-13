@@ -97,7 +97,7 @@ Developed by **[Sagar Sengupta](https://github.com/Sagarsen2003)**
 - **Privacy-First Storage & Ephemeral Worker Isolation**
   - Only starred tool slugs (`docify:favorites`) and recent tool slugs (`docify:recent`) are stored in `localStorage` (with automatic migration from legacy `glasspdf:*` keys); file names and document contents are never stored.
   - Server endpoints verify `Content-Length`, file extension, magic headers (`%PDF-`, OLE2, or OOXML XML entries with a 300 MiB expanded-archive guard), enforce a 500-page PDF-to-Office cap and 150s converter timeout, and delete each request's temporary directory immediately after streaming the response.
-  - Warm local worker mode (`PdfEngine` + LibreOffice UNO pipe via `OfficeEngine`) for low-latency desktop runs, or clean per-request process isolation (`DOCIFY_WARM=0`) inside the Vercel container.
+  - Warm persistent worker mode (`PdfEngine` + LibreOffice UNO pipe via `OfficeEngine`) for low-latency desktop runs, and `DOCIFY_WARM=lazy` inside the Vercel container (keeps `PdfEngine` and `OfficeEngine` warm across requests while lazily loading parsers/UNO on first use, or `DOCIFY_WARM=0` for strict per-request process isolation).
 - **Cross-Device Grid & Keyboard Shortcuts**
   - Responsive grid transitions cleanly from 6 columns on desktop (`1440px` / `1024px`) down to 3 (`800px`), 2 (`670px`), and 1 (`390px` / `320px`) with zero horizontal overflow, plus `/` to focus search and `All tools` / `Favorites` / `Recent` instant filtering.
 
@@ -273,7 +273,7 @@ npm.cmd test
 This project deploys as a single unified Vercel application using **Vercel Services** (Beta):
 
 - **`vercel.json`** declares `frontend` (`root: "."`, `framework: "nextjs"`) and `backend` (`root: "backend"`, `runtime: "container"`, `entrypoint: "Dockerfile.vercel"`), routing `/api/(.*)` to `backend` and `/(.*)` to `frontend`.
-- **`backend/Dockerfile.vercel`** builds a `python:3.12-slim` OCI image with `ghostscript`, `libreoffice-nogui`, fonts, `backend/requirements.txt`, and `DOCIFY_WARM=0`, serving Uvicorn on `${PORT:-80}`.
+- **`backend/Dockerfile.vercel`** builds a `python:3.12-slim` OCI image with `ghostscript`, `libreoffice-nogui`, pre-seeded `/opt/lo-profile`, precompiled Python bytecode, `UNO_PYTHON=/usr/bin/python3`, `DOCIFY_WARM=lazy`, and `backend/requirements.txt`, serving Uvicorn on `${PORT:-80}`.
 - **`next.config.ts`** sets `NEXT_PUBLIC_API_URL=""` during Vercel builds (`VERCEL=1`) when unset, keeping API calls same-origin.
 
 ```powershell

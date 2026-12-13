@@ -1,16 +1,18 @@
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
+ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp \
-    DOCIFY_WARM=0
+    DOCIFY_WARM=lazy \
+    UNO_PYTHON=/usr/bin/python3
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ghostscript \
     libreoffice-nogui \
     fonts-liberation \
     fonts-dejavu-core \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && (soffice -env:UserInstallation=file:///opt/lo-profile --headless --nologo --norestore --nofirststartwizard --terminate_after_init || true) \
+    && mkdir -p /opt/lo-profile && chmod -R a+rX /opt/lo-profile
 
 WORKDIR /app
 
@@ -18,5 +20,6 @@ COPY requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY . ./backend/
+RUN python -m compileall -q /usr/local/lib/python3.12/site-packages /app/backend || true
 
 CMD ["sh", "-c", "exec uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-80}"]

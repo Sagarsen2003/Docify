@@ -17,21 +17,27 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 if __name__ != "__main__":
-    from .engines import OfficeEngine, PdfEngine, QUIET, TIMEOUT
+    from .engines import OfficeEngine, PdfEngine, QUIET, TIMEOUT, seed_profile
 
     pdf_engine = PdfEngine()
     office_engine = OfficeEngine()
 
 
+def warm_mode() -> str:
+    return os.environ.get("DOCIFY_WARM", os.environ.get("GLASSPDF_WARM", "1"))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    mode = warm_mode()
     try:
-        if os.environ.get("DOCIFY_WARM", os.environ.get("GLASSPDF_WARM", "1")) != "0":
+        if mode != "0":
             pdf_engine.start()
-            try:
-                office_engine.start(executable("SOFFICE_PATH", ["soffice.com", "soffice", "libreoffice"]))
-            except (OSError, HTTPException):
-                office_engine.close(force=True)
+            if mode != "lazy":
+                try:
+                    office_engine.start(executable("SOFFICE_PATH", ["soffice.com", "soffice", "libreoffice"]))
+                except (OSError, HTTPException):
+                    office_engine.close(force=True)
         yield
     finally:
         pdf_engine.close()
@@ -138,6 +144,7 @@ def receive(upload: UploadFile, folder: Path, office: bool) -> Path:
 
 def command(job: str, source: Path, output: Path, level: str) -> list[str]:
     if job == "office-to-pdf":
+        seed_profile(source.parent / "profile")
         profile = (source.parent / "profile").as_uri()
         return [executable("SOFFICE_PATH", ["soffice.com", "soffice", "libreoffice"]),
                 "-env:UserInstallation=" + profile, "--headless", "--nologo", "--norestore",
@@ -161,10 +168,12 @@ def process(upload: UploadFile, job: str, level: str = "medium"):
             source = receive(upload, root, job == "office-to-pdf")
             output = root / (("source" if job == "office-to-pdf" else "output") + FORMATS[job])
             code = None
+            mode = warm_mode()
             if job == "office-to-pdf":
-                code = office_engine.run(source, output)
+                binary = executable("SOFFICE_PATH", ["soffice.com", "soffice", "libreoffice"]) if mode == "lazy" else None
+                code = office_engine.run(source, output, binary=binary)
             elif job != "compress":
-                code = pdf_engine.run(job, source, output)
+                code = pdf_engine.run(job, source, output, lazy=(mode == "lazy"))
             if code is None:
                 code = subprocess.run(command(job, source, output, level),
                                       cwd=root, timeout=TIMEOUT, **QUIET).returncode
@@ -223,12 +232,12 @@ def slides(document, output: Path):
     deck.slide_width = Inches(12 * min(1, max(1 / 12, ratio)))
     deck.slide_height = Inches(12 * min(1, max(1 / 12, 1 / ratio)))
     for page in document:
-        scale = min(2, 2200 / max(page.rect.width, page.rect.height))
+        scale = min(2, 1800 / max(page.rect.width, page.rect.height))
         bitmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
         factor = min(deck.slide_width / bitmap.width, deck.slide_height / bitmap.height)
         width, height = int(bitmap.width * factor), int(bitmap.height * factor)
         slide = deck.slides.add_slide(deck.slide_layouts[6])
-        slide.shapes.add_picture(BytesIO(bitmap.tobytes("png")),
+        slide.shapes.add_picture(BytesIO(bitmap.tobytes("jpg", jpg_quality=90)),
                                  (deck.slide_width - width) // 2,
                                  (deck.slide_height - height) // 2, width, height)
     deck.save(str(output))

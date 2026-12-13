@@ -2,6 +2,7 @@
 
 import multiprocessing
 import os
+import shutil
 import signal
 import subprocess
 from pathlib import Path
@@ -12,11 +13,20 @@ from uuid import uuid4
 TIMEOUT = 150
 QUIET = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+LO_SEED = Path("/opt/lo-profile")
+
+
+def seed_profile(profile_dir: Path):
+    if LO_SEED.is_dir():
+        shutil.copytree(LO_SEED, profile_dir, dirs_exist_ok=True)
 
 
 def pdf_loop(connection):
     from backend.main import worker
-    import pdf2docx, pptx, pdfplumber, openpyxl  # preload the parsers before the first request
+    import pymupdf  # preload core PDF engine; parser modules stay cached in sys.modules after first use
+
+    if os.environ.get("DOCIFY_WARM") != "lazy":
+        import pdf2docx, pptx, pdfplumber, openpyxl  # preload the parsers before the first request
 
     while True:
         try:
@@ -38,22 +48,30 @@ def pdf_loop(connection):
 class PdfEngine:
     def __init__(self):
         self.lock = Lock()
+        self.init_lock = Lock()
         self.process = None
 
     def start(self):
-        ctx = multiprocessing.get_context("spawn")
-        self.pipe, child = ctx.Pipe()
-        self.process = ctx.Process(target=pdf_loop, args=(child,), daemon=True)
-        self.process.start()
-        child.close()
+        with self.init_lock:
+            if self.process and self.process.is_alive():
+                return
+            ctx = multiprocessing.get_context("spawn")
+            self.pipe, child = ctx.Pipe()
+            self.process = ctx.Process(target=pdf_loop, args=(child,), daemon=True)
+            self.process.start()
+            child.close()
 
-    def run(self, job, source, output):
+    def run(self, job, source, output, lazy=False):
+        if lazy and (not self.process or not self.process.is_alive()):
+            self.start()
         if not self.process or not self.lock.acquire(blocking=False):
             return None
         try:
             if not self.process.is_alive():
                 self.close()
-                return None
+                if not lazy:
+                    return None
+                self.start()
             self.pipe.send((job, source, output))
             if not self.pipe.poll(TIMEOUT):
                 self.close(force=True)
@@ -85,32 +103,40 @@ class PdfEngine:
 class OfficeEngine:
     def __init__(self):
         self.lock = Lock()
+        self.init_lock = Lock()
         self.process = None
         self.folder = None
         self.warmup = None
+        self.binary = None
 
     def start(self, binary):
-        # A standalone soffice installation may not provide Python with pyuno.
-        interpreter = os.getenv("UNO_PYTHON") or Path(binary).with_name(
-            "python.exe" if os.name == "nt" else "python"
-        )
-        if not Path(interpreter).is_file():
-            return
-        self.binary = binary
-        pipe = "docify_" + uuid4().hex
-        self.folder = TemporaryDirectory(prefix="docify-office-")
-        root = Path(self.folder.name).resolve()
-        self.client = [str(Path(interpreter).resolve()), str(Path(__file__).with_name("office.py")), pipe]
-        self.process = subprocess.Popen([
-            binary, "-env:UserInstallation=" + (root / "profile").as_uri(),
-            "--headless", "--nologo", "--norestore", "--nofirststartwizard", "--nodefault",
-            "--accept=pipe,name=" + pipe + ";urp;StarOffice.ComponentContext",
-        ], cwd=root, start_new_session=os.name != "nt", **QUIET)
-        self.warmup = subprocess.Popen(
-            self.client + ["--warm", str(root / "blank.pdf")], cwd=root, **QUIET
-        )
+        with self.init_lock:
+            if self.process and self.process.poll() is None:
+                return
+            # A standalone soffice installation may not provide Python with pyuno.
+            interpreter = os.getenv("UNO_PYTHON") or Path(binary).with_name(
+                "python.exe" if os.name == "nt" else "python"
+            )
+            if not Path(interpreter).is_file():
+                return
+            self.binary = binary
+            pipe = "docify_" + uuid4().hex
+            self.folder = TemporaryDirectory(prefix="docify-office-")
+            root = Path(self.folder.name).resolve()
+            seed_profile(root / "profile")
+            self.client = [str(Path(interpreter).resolve()), str(Path(__file__).with_name("office.py")), pipe]
+            self.process = subprocess.Popen([
+                binary, "-env:UserInstallation=" + (root / "profile").as_uri(),
+                "--headless", "--nologo", "--norestore", "--nofirststartwizard", "--nodefault",
+                "--accept=pipe,name=" + pipe + ";urp;StarOffice.ComponentContext",
+            ], cwd=root, start_new_session=os.name != "nt", **QUIET)
+            self.warmup = subprocess.Popen(
+                self.client + ["--warm", str(root / "blank.pdf")], cwd=root, **QUIET
+            )
 
-    def run(self, source, output):
+    def run(self, source, output, binary=None):
+        if binary and (not self.process or self.process.poll() is not None):
+            self.start(binary)
         if not self.process or not self.lock.acquire(blocking=False):
             return None
         try:
