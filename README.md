@@ -1,106 +1,237 @@
-# Docify
+<div align="center">
 
-Docify is a Next.js App Router application paired with a Python FastAPI conversion service. It provides 12 PDF and Office document tools behind a liquid-glass dashboard with tool search, favorites, and recent-tool tracking. Browser storage holds tool identifiers only (`docify:favorites` and `docify:recent`).
+<img src="./app/icon.svg" alt="Docify Logo" width="88" />
 
-**Live deployment:** [https://docify-psi.vercel.app](https://docify-psi.vercel.app)
+# DOCIFY
 
-## How the site works
+**Hybrid Liquid-Glass PDF & Office Document Toolkit with On-Device Browser Processing & Containerized FastAPI Conversion Engine**
 
-Docify splits workloads between on-device browser processing and the FastAPI conversion backend so files that do not require server parsers stay completely on your device:
+Built with a **Liquid Glass** refraction design system, 12 PDF and Office tools, client-side `pdf-lib` & `PDF.js` execution for zero-upload workflows, and a containerized Python FastAPI backend running **Ghostscript**, **LibreOffice**, and **pdf2docx** on Vercel Services.
 
-1. **Dashboard & collections (`/`):** [Dashboard.tsx](components/Dashboard.tsx) and [Header.tsx](components/Header.tsx) render the 12 tools defined in [lib/tools.ts](lib/tools.ts) across **All tools**, **Favorites**, and **Recent** views with instant filtering (press `/` to focus search). Starred and recently opened tool slugs are stored only in `localStorage` (with automatic migration from older `glasspdf:*` keys); file names and contents are never saved. The footer shield opens a privacy dialog summarizing browser vs. server handling and lets you clear recent history.
-2. **Client-side previews & 5 browser-only tools (`/tool/[slug]`):** When you drop or select files in [Workspace.tsx](components/Workspace.tsx), the client validates file extensions and enforces a 50 MiB total selection limit. For PDFs and JPGs, [lib/pdf.ts](lib/pdf.ts) renders local page previews and page counts directly in the browser using `pdfjs-dist` (worker assets copied into `public/pdfjs/` by [next.config.ts](next.config.ts)) or `createImageBitmap` (up to 48 MP for JPGs). Five tools execute completely inside the browser and trigger an immediate download with zero network upload:
-   - **Merge PDF** (`pdf-lib`): combines two or more PDFs in your chosen order into `merged.pdf`.
-   - **Split PDF** (`pdf-lib`, `jszip`): splits by comma-separated page ranges (or every page individually when left blank) into a PDF or ZIP archive.
-   - **Edit PDF** ([Editor.tsx](components/Editor.tsx), `pdfjs-dist`, `pdf-lib`): renders pages onto a canvas so you can place colored, sized text annotations (mouse click or `Enter`, with undo); standard Helvetica text renders natively, and unsupported characters fall back to an embedded transparent PNG.
-   - **JPG to PDF** (`pdf-lib`, canvas): normalizes EXIF-oriented JPEGs and fits each image onto A4 pages (`Auto`, `Portrait`, or `Landscape`).
-   - **PDF to JPG** (`pdfjs-dist`, `jszip`): renders each PDF page to a JPEG image (`0.93` quality) and downloads either the single image or a ZIP archive.
-3. **Server-side conversions (`/api/*`):** The remaining 7 tools (**Compress PDF**, **PDF to Word**, **PDF to PowerPoint**, **PDF to Excel**, and **Word / PowerPoint / Excel to PDF**) upload the selected file via `multipart/form-data` `POST` in [lib/workspace.ts](lib/workspace.ts) only when you start processing:
-   - **Target origin resolution:** [lib/workspace.ts](lib/workspace.ts) reads `NEXT_PUBLIC_API_URL`, defaulting to `http://127.0.0.1:8000` for local development. When built on Vercel (`VERCEL=1`), [next.config.ts](next.config.ts) defaults `NEXT_PUBLIC_API_URL` to `""` so requests target same-origin `/api/*` routes, which [vercel.json](vercel.json) rewrites via Vercel Services to the containerized FastAPI backend.
-   - **Validation & isolation:** [backend/main.py](backend/main.py) verifies the `Content-Length` header, file extension, and magic bytes/OOXML structure (`%PDF-`, OLE2 header for `.doc`/`.ppt`/`.xls`, or inner XML entry with a 300 MiB expanded-zip guard for `.docx`/`.pptx`/`.xlsx`). Each request gets a fresh temporary directory that is deleted as soon as the response finishes streaming (or on any error). PDF-to-Office jobs accept up to 500 pages and allow up to 150 seconds per converter.
-   - **Execution engines:** Locally (`DOCIFY_WARM=1` by default), [backend/engines.py](backend/engines.py) and [backend/office.py](backend/office.py) keep a preloaded PDF worker process and a headless LibreOffice UNO pipe warm across requests. In the Vercel container ([backend/Dockerfile.vercel](backend/Dockerfile.vercel)), `DOCIFY_WARM=0` runs each job in a clean per-request process using `libreoffice-nogui` and `ghostscript`.
+### [Live Demo — Launch DOCIFY](https://docify-psi.vercel.app/)
 
-## Project layout
+[![Live Site](https://img.shields.io/badge/LIVE_DEMO-docify-10B981?style=for-the-badge&logo=vercel&logoColor=white)](https://docify-psi.vercel.app/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5.1-060B14?style=for-the-badge&logo=nextdotjs&logoColor=38BDF8)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19.3.1-060B14?style=for-the-badge&logo=react&logoColor=38BDF8)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-060B14?style=for-the-badge&logo=typescript&logoColor=38BDF8)](https://www.typescriptlang.org/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.3.5-060B14?style=for-the-badge&logo=tailwindcss&logoColor=38BDF8)](https://tailwindcss.com/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-060B14?style=for-the-badge&logo=fastapi&logoColor=10B981)](https://fastapi.tiangolo.com/)
+[![Python](https://img.shields.io/badge/Python-3.12-060B14?style=for-the-badge&logo=python&logoColor=FACC15)](https://www.python.org/)
+
+Developed by **[Sagar Sengupta](https://github.com/Sagarsen2003)**
+
+</div>
+
+---
+
+## Live Working Demo
+
+> **Live Website:** https://docify-psi.vercel.app/  
+> Captures taken directly from the live Vercel production deployment — showcasing the **12-Tool Liquid Glass Dashboard**, **Server-Backed Compression Workspace**, **Interactive On-Device PDF Editor**, **File Privacy & History Modal**, and **Mobile Responsive Experience** (`390×844`).
+
+---
+
+## Visual Showcase
+
+### 1. Liquid-Glass Toolkit Dashboard & Search
+![Desktop Toolkit Dashboard](./docs/screenshots/01-home-desktop.png)
+
+### 2. Server-Side Compression Workspace & On-Device Interactive PDF Editor
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./docs/screenshots/04-compress-pdf-workspace.png" alt="Compress PDF Workspace with Low, Medium, and High Presets" />
+    </td>
+    <td width="50%">
+      <img src="./docs/screenshots/03-edit-pdf-workspace.png" alt="Interactive Browser PDF Editor with Placed Text Annotation" />
+    </td>
+  </tr>
+</table>
+
+### 3. File Privacy & History Controls
+<div align="center">
+  <img src="./docs/screenshots/02-privacy-dialog.png" alt="File Privacy and History Modal Explaining Browser vs Server Processing" width="85%" />
+</div>
+
+### 4. Mobile Responsive Experience (`390×844` — Zero Horizontal Overflow)
+<table>
+  <tr>
+    <td width="50%">
+      <img src="./docs/screenshots/05-mobile-home.png" alt="Mobile Dashboard with Search, Tabs, and Responsive Tool Cards" />
+    </td>
+    <td width="50%">
+      <img src="./docs/screenshots/06-mobile-workspace.png" alt="Mobile Merge PDF Workspace Dropzone" />
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>View Full-Size Smartphone Captures (390×844)</strong></summary>
+<br />
+<div align="center">
+  <img src="./docs/screenshots/05-mobile-home.png" alt="Mobile Dashboard Capture" width="340" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="./docs/screenshots/06-mobile-workspace.png" alt="Mobile Tool Workspace Capture" width="340" />
+</div>
+</details>
+
+---
+
+## Key Features
+
+- **Liquid-Glass Refraction & Pointer-Tracked UI**
+  - Dynamic frosted-glass surfaces (`GlassEffects.tsx`, `globals.css`) with SVG `feDisplacementMap` rim refraction (`--lens`), radial spotlight borders, pointer-following caustic ripple, and subtle backdrop wallpaper parallax.
+  - Respects `prefers-reduced-motion`, `prefers-reduced-transparency`, and `prefers-contrast: more`, disabling motion/caustics automatically for accessibility.
+- **5 On-Device Browser Tools (Zero File Uploads)**
+  - **Merge PDF** (`pdf-lib`): Combine multiple PDFs in custom drag/reorder sequence into `merged.pdf`.
+  - **Split PDF** (`pdf-lib`, `jszip`): Extract comma-separated page ranges (or every page individually when blank) into a single PDF or ZIP archive.
+  - **Edit PDF** (`Editor.tsx`, `pdfjs-dist`, `pdf-lib`): Render pages at up to 1400 px width to place colored, sized annotations via pointer click or `Enter` key, with undo and automatic transparent-PNG fallback for characters outside Helvetica.
+  - **JPG to PDF** (`pdf-lib`, Canvas): Normalize EXIF-oriented JPEGs and fit each photo onto A4 pages (`Auto`, `Portrait`, or `Landscape`).
+  - **PDF to JPG** (`pdfjs-dist`, `jszip`): Render PDF pages at `0.93` JPEG quality and download a single image or numbered ZIP archive.
+- **7 Server-Backed Document Converters (`/api/*`)**
+  - **Compress PDF** (`POST /api/compress`): Ghostscript (`gs` / `gswin64c`) compression with `Low`, `Medium`, and `High` presets; returns the original file untouched if the preset cannot reduce size.
+  - **PDF to Word** (`POST /api/pdf-to-word`): Structured DOCX generation powered by `pdf2docx`.
+  - **PDF to PowerPoint** (`POST /api/pdf-to-pptx`): Rendered high-DPI slide deck exported with `PyMuPDF` and `python-pptx`.
+  - **PDF to Excel** (`POST /api/pdf-to-excel`): Table extraction via `pdfplumber` into `openpyxl` workbooks with cell values stored as text (`data_type = "s"`).
+  - **Word, PowerPoint & Excel to PDF** (`POST /api/office-to-pdf`): Converts `.doc`, `.docx`, `.ppt`, `.pptx`, `.xls`, and `.xlsx` using headless LibreOffice.
+- **Privacy-First Storage & Ephemeral Worker Isolation**
+  - Only starred tool slugs (`docify:favorites`) and recent tool slugs (`docify:recent`) are stored in `localStorage` (with automatic migration from legacy `glasspdf:*` keys); file names and document contents are never stored.
+  - Server endpoints verify `Content-Length`, file extension, magic headers (`%PDF-`, OLE2, or OOXML XML entries with a 300 MiB expanded-archive guard), enforce a 500-page PDF-to-Office cap and 150s converter timeout, and delete each request's temporary directory immediately after streaming the response.
+  - Warm local worker mode (`PdfEngine` + LibreOffice UNO pipe via `OfficeEngine`) for low-latency desktop runs, or clean per-request process isolation (`DOCIFY_WARM=0`) inside the Vercel container.
+- **Cross-Device Grid & Keyboard Shortcuts**
+  - Responsive grid transitions cleanly from 6 columns on desktop (`1440px` / `1024px`) down to 3 (`800px`), 2 (`670px`), and 1 (`390px` / `320px`) with zero horizontal overflow, plus `/` to focus search and `All tools` / `Favorites` / `Recent` instant filtering.
+
+---
+
+## How the Site Works
+
+```text
+Browser (Next.js App Router)
+ ├── Previews & Validation ──▶ PDF.js (/pdfjs/*) + createImageBitmap (up to 50 MiB UI limit)
+ ├── 5 Browser-Only Tools  ──▶ pdf-lib + JSZip + Canvas (100% local, zero uploads)
+ └── 7 Server Tools        ──▶ POST /api/{compress,pdf-to-word,pdf-to-pptx,pdf-to-excel,office-to-pdf}
+                                  │
+                                  ▼ (Same-origin rewrite on Vercel via vercel.json Services)
+FastAPI Container (backend/main.py)
+ ├── Magic-Byte & Size Checks ──▶ Isolated TemporaryDirectory per job (cleaned on finish/error)
+ └── Conversion Engines       ──▶ Ghostscript | pdf2docx | PyMuPDF + python-pptx | pdfplumber + openpyxl | LibreOffice
+```
+
+| Tool | Execution | Engine / Route | Output |
+| --- | --- | --- | --- |
+| Merge PDF | Browser (On-device) | `pdf-lib` | Combined `merged.pdf` in selected order |
+| Split PDF | Browser (On-device) | `pdf-lib` + `JSZip` | Single PDF or ZIP of split parts |
+| Edit PDF | Browser (On-device) | `PDF.js` canvas + `pdf-lib` | Annotated PDF (`*-edited.pdf`) |
+| JPG to PDF | Browser (On-device) | Canvas + `pdf-lib` | A4 PDF (`Auto` / `Portrait` / `Landscape`) |
+| PDF to JPG | Browser (On-device) | `PDF.js` + `JSZip` | Single JPG or ZIP of numbered page JPGs |
+| Compress PDF | FastAPI Server | `POST /api/compress` (Ghostscript) | Compressed PDF (`low`, `medium`, `high`) |
+| PDF to Word | FastAPI Server | `POST /api/pdf-to-word` (`pdf2docx`) | Editable `.docx` document |
+| PDF to PowerPoint | FastAPI Server | `POST /api/pdf-to-pptx` (`PyMuPDF` + `python-pptx`) | `.pptx` presentation (one image per slide) |
+| PDF to Excel | FastAPI Server | `POST /api/pdf-to-excel` (`pdfplumber` + `openpyxl`) | `.xlsx` workbook (one sheet per detected table) |
+| Word / PPT / Excel to PDF | FastAPI Server | `POST /api/office-to-pdf` (LibreOffice) | Exported `.pdf` document |
+
+---
+
+## Project Architecture
 
 ```text
 docify/
 ├── app/
-│   ├── globals.css
-│   ├── icon.svg
-│   ├── layout.tsx
-│   ├── page.tsx
-│   └── tool/[slug]/page.tsx
-├── public/silver.png
+│   ├── globals.css                    # Liquid Glass tokens, layout & responsive styles
+│   ├── icon.svg                       # Docify brand mark
+│   ├── layout.tsx                     # Root metadata, Inter Variable font & GlassEffects mount
+│   ├── page.tsx                       # Dashboard entry page
+│   └── tool/[slug]/page.tsx           # Static-params dynamic route for all 12 tools
 ├── components/
-│   ├── Dashboard.tsx
-│   ├── Editor.tsx
-│   ├── GlassEffects.tsx
-│   ├── Header.tsx
-│   ├── ToolIcon.tsx
-│   └── Workspace.tsx
+│   ├── Dashboard.tsx                  # Searchable 12-tool grid, Favorites, Recent & Privacy dialog
+│   ├── Editor.tsx                     # Interactive canvas PDF text annotation tool
+│   ├── GlassEffects.tsx               # SVG lens displacement maps, caustic pointer & parallax
+│   ├── Header.tsx                     # Navigation bar, collection tabs & '/' search focus
+│   ├── ToolIcon.tsx                   # Color-coded glass tool badges
+│   └── Workspace.tsx                  # Dropzone, file queue/reordering, tool options & downloads
 ├── lib/
-│   ├── pdf.ts
-│   ├── tools.ts
-│   └── workspace.ts
+│   ├── pdf.ts                         # Client PDF.js renderer, pdf-lib & JSZip pipelines
+│   ├── tools.ts                       # Tool registry (12 slugs), MIME inputs & localStorage helpers
+│   └── workspace.ts                   # Client upload validation, formatting & /api/* fetch wrapper
 ├── backend/
-│   ├── .dockerignore
-│   ├── Dockerfile.vercel
-│   ├── engines.py
-│   ├── main.py
-│   ├── office.py
-│   ├── requirements.txt
-│   └── test_api.py
-├── tests/tools.spec.ts
+│   ├── .dockerignore                  # Excludes caches and test files from container context
+│   ├── Dockerfile.vercel              # Python 3.12 + Ghostscript + libreoffice-nogui image
+│   ├── engines.py                     # Persistent PdfEngine & OfficeEngine worker managers
+│   ├── main.py                        # FastAPI routes, magic-byte validation & temp cleanup
+│   ├── office.py                      # LibreOffice pyuno pipe client
+│   ├── requirements.txt               # FastAPI, Uvicorn, pdf2docx, pdfplumber, PyMuPDF, python-pptx
+│   └── test_api.py                    # Backend API & conversion roundtrip tests
+├── docs/
+│   └── screenshots/                   # Live Vercel production desktop & mobile UI captures
+├── public/
+│   └── silver.png                     # Liquid-glass satin backdrop wallpaper
+├── tests/
+│   └── tools.spec.ts                  # Playwright E2E suite (glass effects, responsive grid, tools)
 ├── .gitignore
 ├── AGENTS.md
 ├── eslint.config.mjs
 ├── next-env.d.ts
-├── next.config.ts
+├── next.config.ts                     # Copies PDF.js assets to public/pdfjs & sets Vercel API origin
 ├── package.json
 ├── package-lock.json
 ├── playwright.config.ts
 ├── postcss.config.mjs
-├── README.md
 ├── tsconfig.json
-└── vercel.json
+└── vercel.json                        # Vercel Services config (Next.js frontend + container backend)
 ```
 
-Next.js generates AGENTS.md and next-env.d.ts. The Next config copies the installed PDF.js worker, character maps, fonts and WebAssembly files to public/pdfjs. Generated dependencies, caches and browser test outputs are excluded above.
+> `next.config.ts` copies the installed `pdfjs-dist` worker, character maps, standard fonts, and WebAssembly binaries into `public/pdfjs/` at build/dev time (`public/pdfjs/` is gitignored).
 
-## Local startup
+---
 
-Use Node 22.13 or newer and Python 3.12. On this Windows machine the dependencies and converters are already available inside this project. Run the following from the project root in two PowerShell terminals to restart the app.
+## Getting Started
 
-```powershell
-npm.cmd run dev -- --hostname 127.0.0.1 --port 3140
-```
+### Prerequisites
+- **Node.js** `22.13+` and **npm**
+- **Python** `3.12`
+- **LibreOffice** (`soffice`) and **Ghostscript** (`gs` / `gswin64c`) for server-side Office and PDF compression routes
 
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-```
-
-Open [Docify](http://127.0.0.1:3140) or [API docs](http://127.0.0.1:8000/docs). The default Next.js port 3000 is also allowed.
-
-## Fresh installation
-
-From the project root on Windows with Python 3.12 available, run
+### Fresh Installation (Windows PowerShell)
 
 ```powershell
+# 1. Clone the repository
+git clone https://github.com/Sagarsen2003/Docify.git
+cd Docify
+
+# 2. Install Node.js dependencies
 npm install
+
+# 3. Create Python 3.12 virtual environment and install backend dependencies
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 ```
 
-If Python 3.12 is missing, substitute these commands for the virtual environment creation step.
+If `py -3.12` is unavailable, create the environment with `uv`:
 
 ```powershell
 python -m pip install uv
 python -m uv venv --python 3.12 --seed .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 ```
 
-On a new machine, install [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/) and [Ghostscript](https://ghostscript.com/releases/gsdnld.html). Make soffice and gs or gswin64c available on PATH. Alternatively, set SOFFICE_PATH and GS_PATH to their absolute executable paths before launching Uvicorn. On Windows the service also checks Program Files and the project-local .setup/lo/program/soffice.com and .setup/gs/bin/gswin64c.exe. The local Windows binaries and Python environment are excluded from version control.
+Install [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/) and [Ghostscript](https://ghostscript.com/releases/gsdnld.html) and make `soffice` and `gs` / `gswin64c` available on `PATH` (or set `SOFFICE_PATH` and `GS_PATH`; on Windows, the backend also checks `Program Files` and `.setup/lo/program/soffice.com` / `.setup/gs/bin/gswin64c.exe`).
 
-For a Debian-based host with Python 3.12, venv and Node installed, run
+### Run Locally (Two PowerShell Terminals)
+
+```powershell
+# Terminal 1 — Next.js frontend
+npm.cmd run dev -- --hostname 127.0.0.1 --port 3140
+```
+
+```powershell
+# Terminal 2 — FastAPI conversion server
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Open [http://127.0.0.1:3140](http://127.0.0.1:3140) (or `http://localhost:3000`) and [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+
+<details>
+<summary><strong>Linux / Debian Production Setup</strong></summary>
 
 ```bash
 sudo apt-get install libreoffice ghostscript
@@ -111,34 +242,17 @@ npm run build
 npm run start
 ```
 
-Run the service separately with `.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000`.
+Start the backend in a separate process:
 
-## Processing behavior
+```bash
+.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
 
-The API starts a Python worker in the background to load PDF conversion libraries once. When LibreOffice includes Python with UNO support, the API also starts a headless instance with a private profile and a randomly named local pipe. A blank hidden document keeps the instance open until shutdown. Each request uses a separate folder, closes its input document and removes its files after the response. No converted files are cached for reuse. The dashboard shield opens file privacy details and recent tool controls.
+</details>
 
-If your LibreOffice installation uses a separate Python interpreter with UNO support, set UNO_PYTHON to its absolute path. Without this interpreter, Office export uses the regular command line. A first request during startup may need to wait for initialization. Concurrent requests can use separate command-line processes when a worker is busy. Set DOCIFY_WARM=0 before starting the API to use a fresh process per request, for example when process isolation is required.
+### Lint, Build & Tests
 
-| Tools | Processing | Output |
-| --- | --- | --- |
-| Merge PDF | Browser, pdf-lib | One PDF in the chosen file order |
-| Split PDF | Browser, pdf-lib and JSZip | One PDF per range, zipped for multiple ranges. Blank ranges export every page separately. |
-| Edit PDF | Browser, PDF.js canvas and pdf-lib | Text placed at the selected position. Unsupported Helvetica characters use a transparent image. |
-| JPG to PDF | Browser, JPEG canvas and pdf-lib | A4 pages in automatic, portrait or landscape orientation |
-| PDF to JPG | Browser, PDF.js and JSZip | One JPG or a ZIP of numbered images |
-| Compress PDF | POST /api/compress | Ghostscript PDF. Returns the original when the preset cannot reduce size. |
-| PDF to Word | POST /api/pdf-to-word | DOCX from pdf2docx |
-| PDF to PowerPoint | POST /api/pdf-to-pptx | PPTX with one rendered image per slide |
-| PDF to Excel | POST /api/pdf-to-excel | One sheet per detected text table, with cell values stored as text |
-| Word, PowerPoint or Excel to PDF | POST /api/office-to-pdf | PDF exported by headless LibreOffice |
-
-All endpoints take multipart form field `file`. Compression also accepts `level` set to `low`, `medium` or `high`. The Office route accepts DOC, DOCX, PPT, PPTX, XLS and XLSX. The browser reads previews before any API transfer. Only starting a server conversion sends the file.
-
-The browser limits each selection to 50 MiB total. Server conversions accept one file up to 50 MiB locally, require a content length, and allow up to 150 seconds per converter. PDF-to-Office jobs accept up to 500 pages. The API runs two conversion jobs concurrently per worker and removes each temporary folder after the response or an error. Large images and many pages can still exhaust browser memory. Use unlocked documents. Scans need OCR before text extraction. Editing adds content to the page and does not change existing text. Rewriting a PDF can affect signatures, form fields and annotations.
-
-## Verification
-
-Run from the project root. Playwright uses installed Chrome by default. Set BROWSER_CHANNEL to msedge to use Edge. The API tests skip external converters when the binaries are unavailable.
+Playwright uses Chrome by default (set `$env:BROWSER_CHANNEL="msedge"` to use Edge). Backend tests skip Ghostscript/LibreOffice assertions when the binaries are unavailable.
 
 ```powershell
 npm.cmd run lint
@@ -147,33 +261,40 @@ npm.cmd test
 .\.venv\Scripts\python.exe -m unittest backend.test_api -v
 ```
 
-To include the live compression and Office workflows, start the API first, then run
+To run Playwright against a running local FastAPI server (including live compression and Office conversion flows):
 
 ```powershell
 $env:LIVE_API="1"
 npm.cmd test
 ```
 
-## Deployment
+### Vercel Services Deployment (Included)
 
-### Vercel (Services + Container backend)
+This project deploys as a single unified Vercel application using **Vercel Services** (Beta):
 
-This repository is configured to deploy both the Next.js frontend and the FastAPI conversion backend together in one Vercel project using **Vercel Services** (Beta):
-
-- [vercel.json](vercel.json) defines `frontend` (`root: "."`, `framework: "nextjs"`) and `backend` (`root: "backend"`, `runtime: "container"`, `entrypoint: "Dockerfile.vercel"`), routing `/api/(.*)` to `backend` and all other routes to `frontend`.
-- [backend/Dockerfile.vercel](backend/Dockerfile.vercel) builds a `python:3.12-slim` image with `ghostscript`, `libreoffice-nogui`, fonts, and `backend/requirements.txt`, serving `uvicorn backend.main:app` on `${PORT:-80}` with `DOCIFY_WARM=0`.
-- [next.config.ts](next.config.ts) automatically sets `NEXT_PUBLIC_API_URL=""` during Vercel builds (`VERCEL=1`) when not overridden, keeping API requests same-origin.
-
-Deploy from the project root with the Vercel CLI:
+- **`vercel.json`** declares `frontend` (`root: "."`, `framework: "nextjs"`) and `backend` (`root: "backend"`, `runtime: "container"`, `entrypoint: "Dockerfile.vercel"`), routing `/api/(.*)` to `backend` and `/(.*)` to `frontend`.
+- **`backend/Dockerfile.vercel`** builds a `python:3.12-slim` OCI image with `ghostscript`, `libreoffice-nogui`, fonts, `backend/requirements.txt`, and `DOCIFY_WARM=0`, serving Uvicorn on `${PORT:-80}`.
+- **`next.config.ts`** sets `NEXT_PUBLIC_API_URL=""` during Vercel builds (`VERCEL=1`) when unset, keeping API calls same-origin.
 
 ```powershell
 npx vercel --prod
 ```
 
-> **Vercel platform limits:** On Vercel Functions, `/api/*` request and response payloads are capped at **4.5 MB** and execution duration defaults to **300s** (max on the Hobby plan). The 5 browser-only tools run on-device and are unaffected by server payload limits.
+> **Vercel platform limits:** On Vercel Functions, `/api/*` request and response payloads are capped at **4.5 MB** with a **300s** default/max execution timeout on the Hobby plan. The 5 browser-only tools run entirely on-device and are unaffected by server payload limits.
 
-### Self-hosted / separate origins
+### Self-Hosted / Separate Origins
 
-Set `NEXT_PUBLIC_API_URL` before building to the browser-accessible service origin without a trailing slash. Use an empty string for a same-origin reverse proxy serving `/api`. The default is `http://127.0.0.1:8000`. Set `CORS_ORIGINS` on the API to a comma-separated list of exact frontend origins. Build with `npm run build` and serve with `npm run start`.
+- Set `NEXT_PUBLIC_API_URL` before building to the backend origin without a trailing slash (or `""` behind a same-origin reverse proxy).
+- Set `CORS_ORIGINS` on the FastAPI backend to a comma-separated list of exact allowed frontend origins.
+- Set `UNO_PYTHON` if LibreOffice uses a separate `pyuno`-enabled interpreter, or `DOCIFY_WARM=0` for per-request process isolation.
+- Before exposing publicly, configure HTTPS, authentication/rate limits, proxy body size limits, proxy timeouts above the 150s converter timeout, and unprivileged isolated workers.
 
-The supplied configuration is for local use. Before exposing the API publicly, use HTTPS, access controls, rate limits, proxy body limits, and isolated, unprivileged workers with bounded memory, CPU, disk and network access. Configure proxy timeouts above the conversion timeout. Keep document parsers updated, clean stale temporary files after abnormal shutdowns and review the licenses of the conversion engines for your deployment.
+---
+
+## Author
+
+**Sagar Sengupta**
+- GitHub: [@Sagarsen2003](https://github.com/Sagarsen2003)
+- Live App: [docify-psi.vercel.app](https://docify-psi.vercel.app/)
+
+*Built with Next.js, TypeScript, Tailwind CSS, PDF.js, pdf-lib, FastAPI, Ghostscript, and LibreOffice.*
