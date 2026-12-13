@@ -50,26 +50,48 @@ button:disabled {
   color: #101505;
   background: #c9fa74;
 }
-.wallpaper {
-  position: fixed;
-  inset: -3%;
-  pointer-events: none;
-  z-index: -1;
+.wallpaper,
+.causticFill {
   background:
     linear-gradient(#f5f7ff17, #eaf0fa2e),
     url("/silver.png") center center/cover no-repeat;
 }
+.wallpaper {
+  position: fixed;
+  inset: -6%;
+  pointer-events: none;
+  z-index: -1;
+}
 .caustic {
   position: fixed;
-  top: 0;
-  left: 0;
+  inset: 0;
   z-index: -1;
-  width: 360px;
-  height: 360px;
+  overflow: hidden;
   pointer-events: none;
   opacity: 0;
-  mask-image: radial-gradient(closest-side, black 65%, transparent);
   transition: opacity 0.28s ease;
+  mask-image: radial-gradient(
+    180px circle at var(--wave-x, -360px) var(--wave-y, -360px),
+    black 0%,
+    rgb(0 0 0 / 78%) 52%,
+    transparent 100%
+  );
+}
+.caustic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    180px circle at var(--wave-x, -360px) var(--wave-y, -360px),
+    rgb(255 255 255 / 22%) 0%,
+    rgb(255 255 255 / 8%) 48%,
+    transparent 74%
+  );
+}
+.causticFill {
+  position: absolute;
+  inset: -6%;
+  will-change: transform;
 }
 .glass {
   background: var(--glass);
@@ -703,7 +725,8 @@ nav button:active {
     right: 8px;
     top: 10px;
   }
-  .wallpaper {
+  .wallpaper,
+  .causticFill {
     background-position: 35% center;
   }
   .shell {

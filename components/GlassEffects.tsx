@@ -7,7 +7,7 @@ const ns = "http://www.w3.org/2000/svg";
 
 // A neutral center preserves legibility. The rim samples the backdrop along
 // the inward normal of the rounded rectangle, as a convex edge would.
-function lensMap(w: number, h: number, r: number, ripple = false) {
+function lensMap(w: number, h: number, r: number) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -22,15 +22,8 @@ function lensMap(w: number, h: number, r: number, ripple = false) {
       const ny = Math.max(0, Math.abs(dy) - h / 2 + r) * Math.sign(dy);
       const length = Math.sqrt(nx * nx + ny * ny);
       const depth = Math.max(0, r - length);
-      const distance = length / r;
-      // The center magnifies, while an outer ring bends in the other direction.
-      const amount = ripple
-        ? (480 / r) *
-          Math.max(0, 1 - distance * distance) ** 2 *
-          Math.cos(4.6 * distance)
-        : length && depth < 14
-          ? (125 * (1 - depth / 14) ** 2) / length
-          : 0;
+      const amount =
+        length && depth < 14 ? (125 * (1 - depth / 14) ** 2) / length : 0;
       const i = (y * w + x) * 4;
       pixels[i] = 128 - amount * nx;
       pixels[i + 1] = 128 - amount * ny;
@@ -44,7 +37,11 @@ function lensMap(w: number, h: number, r: number, ripple = false) {
 const surfaces =
   ".glass, .primary, .secondary, .round, .favorite, .search, nav button, footer, .files li, .field, .success";
 
-function trackGlass(wave: HTMLDivElement, wallpaper: HTMLElement) {
+function trackGlass(
+  wave: HTMLDivElement,
+  waveFill: HTMLDivElement,
+  wallpaper: HTMLElement,
+) {
   const still = matchMedia(
     "(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more)",
   );
@@ -59,8 +56,17 @@ function trackGlass(wave: HTMLDivElement, wallpaper: HTMLElement) {
   function animate() {
     x += (targetX - x) * 0.24;
     y += (targetY - y) * 0.24;
-    wave.style.transform = `translate3d(${x - 180}px,${y - 180}px,0)`;
-    wallpaper.style.transform = `translate3d(${(innerWidth / 2 - x) * 0.042}px,${(innerHeight / 2 - y) * 0.042}px,0)`;
+    const maxX = innerWidth * 0.03;
+    const maxY = innerHeight * 0.03;
+    const px = Math.max(-maxX, Math.min(maxX, (innerWidth / 2 - x) * 0.042));
+    const py = Math.max(-maxY, Math.min(maxY, (innerHeight / 2 - y) * 0.042));
+    const ox = x + wave.clientWidth * 0.06 - px;
+    const oy = y + wave.clientHeight * 0.06 - py;
+    wave.style.setProperty("--wave-x", `${x.toFixed(1)}px`);
+    wave.style.setProperty("--wave-y", `${y.toFixed(1)}px`);
+    waveFill.style.transformOrigin = `${ox.toFixed(1)}px ${oy.toFixed(1)}px`;
+    waveFill.style.transform = `translate3d(${px.toFixed(2)}px,${py.toFixed(2)}px,0) scale(1.045)`;
+    wallpaper.style.transform = `translate3d(${px.toFixed(2)}px,${py.toFixed(2)}px,0)`;
     frame =
       Math.abs(x - targetX) + Math.abs(y - targetY) > 0.4
         ? requestAnimationFrame(animate)
@@ -75,6 +81,8 @@ function trackGlass(wave: HTMLDivElement, wallpaper: HTMLElement) {
     frame = 0;
     wallpaper.style.transition = "transform .48s ease-out";
     wallpaper.style.removeProperty("transform");
+    waveFill.style.transition = "transform .48s ease-out";
+    waveFill.style.removeProperty("transform");
   }
   function move(e: PointerEvent) {
     if (!(e.target instanceof Element)) return;
@@ -106,13 +114,16 @@ function trackGlass(wave: HTMLDivElement, wallpaper: HTMLElement) {
       }
     }
     if (still.matches) return;
-    targetX = e.clientX;
-    targetY = e.clientY;
+    targetX = Math.max(0, Math.min(innerWidth, e.clientX));
+    targetY = Math.max(0, Math.min(innerHeight, e.clientY));
     if (!visible) {
       x = targetX;
       y = targetY;
+      wave.style.setProperty("--wave-x", `${x.toFixed(1)}px`);
+      wave.style.setProperty("--wave-y", `${y.toFixed(1)}px`);
       wave.style.opacity = "1";
       wallpaper.style.transition = "transform .32s ease-out";
+      waveFill.style.transition = "transform .32s ease-out";
       visible = true;
     }
     if (!frame) frame = requestAnimationFrame(animate);
@@ -139,7 +150,7 @@ function trackGlass(wave: HTMLDivElement, wallpaper: HTMLElement) {
 export default function GlassEffects() {
   const defs = useRef<SVGDefsElement>(null);
   const wave = useRef<HTMLDivElement>(null);
-  const waveMap = useRef<SVGFEImageElement>(null);
+  const waveFill = useRef<HTMLDivElement>(null);
   const path = usePathname();
   useEffect(() => {
     const root = defs.current!;
@@ -148,29 +159,45 @@ export default function GlassEffects() {
     const supportsLens =
       CSS.supports("backdrop-filter", "url(#lens)") &&
       /Chrome\//.test(navigator.userAgent);
-    const ripple = wave.current!;
-    if (supportsLens) {
-      waveMap.current!.setAttribute("href", lensMap(360, 360, 180, true));
-      ripple.style.backdropFilter = "url(#pointer-refraction)";
-    }
     const cleanup = trackGlass(
-      ripple,
+      wave.current!,
+      waveFill.current!,
       document.querySelector<HTMLElement>(".wallpaper")!,
     );
     const shapes = new Map<string, SVGFilterElement>();
     const watched = new Set<HTMLElement>();
+    const lensIds = new Map<HTMLElement, string>();
     let frame = 0;
+    let clipFrame = 0;
+    function syncEdgeLenses() {
+      clipFrame = 0;
+      for (const el of watched) {
+        const id = lensIds.get(el);
+        if (!id) continue;
+        const rect = el.getBoundingClientRect();
+        // Suppress inward rim displacement when only a thin slice peeks across a viewport edge.
+        const edgeClipped =
+          (rect.top < 0 && rect.bottom < 48) ||
+          (rect.bottom > innerHeight && rect.top > innerHeight - 48) ||
+          (rect.left < 0 && rect.right < 48) ||
+          (rect.right > innerWidth && rect.left > innerWidth - 48);
+        if (edgeClipped) el.style.removeProperty("--lens");
+        else el.style.setProperty("--lens", "url(#" + id + ")");
+      }
+    }
     function refresh() {
       const used = new Set<string>();
       for (const el of watched) {
         if (!el.isConnected) {
           observer.unobserve(el);
           watched.delete(el);
+          lensIds.delete(el);
           continue;
         }
         const w = el.offsetWidth,
           h = el.offsetHeight;
         if (!w || !h || w * h > 850000) {
+          lensIds.delete(el);
           el.style.removeProperty("--lens");
           continue;
         }
@@ -206,8 +233,9 @@ export default function GlassEffects() {
           root.append(filter);
           shapes.set(id, filter);
         }
-        el.style.setProperty("--lens", "url(#" + id + ")");
+        lensIds.set(el, id);
       }
+      syncEdgeLenses();
       for (const [id, filter] of shapes)
         if (!used.has(id)) {
           filter.remove();
@@ -217,6 +245,10 @@ export default function GlassEffects() {
     function schedule() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(refresh);
+    }
+    function scheduleClip() {
+      if (!supportsLens || clipFrame) return;
+      clipFrame = requestAnimationFrame(syncEdgeLenses);
     }
     const observer = new ResizeObserver(schedule);
     function register() {
@@ -233,13 +265,19 @@ export default function GlassEffects() {
     }
     const changes = new MutationObserver(register);
     register();
-    if (supportsLens)
+    if (supportsLens) {
       changes.observe(shell, { childList: true, subtree: true });
+      window.addEventListener("scroll", scheduleClip, { passive: true });
+      window.addEventListener("resize", scheduleClip, { passive: true });
+    }
     return () => {
       cleanup();
       changes.disconnect();
       observer.disconnect();
+      window.removeEventListener("scroll", scheduleClip);
+      window.removeEventListener("resize", scheduleClip);
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(clipFrame);
       for (const el of watched) el.style.removeProperty("--lens");
       root.replaceChildren();
     };
@@ -253,28 +291,10 @@ export default function GlassEffects() {
         className="absolute pointer-events-none"
       >
         <defs ref={defs} />
-        <defs>
-          <filter
-            id="pointer-refraction"
-            x="0%"
-            y="0%"
-            width="100%"
-            height="100%"
-            colorInterpolationFilters="sRGB"
-          >
-            <feImage ref={waveMap} preserveAspectRatio="none" result="wave" />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="wave"
-              scale="74"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-            <feGaussianBlur stdDeviation="0.65" edgeMode="duplicate" />
-          </filter>
-        </defs>
       </svg>
-      <div className="caustic" ref={wave} aria-hidden="true" />
+      <div className="caustic" ref={wave} aria-hidden="true">
+        <div className="causticFill" ref={waveFill} />
+      </div>
     </>
   );
 }
