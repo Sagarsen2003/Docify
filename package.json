@@ -1,0 +1,36 @@
+{
+  "name": "docify",
+  "version": "1.0.0",
+  "description": "Docify — a liquid glass PDF toolkit",
+  "scripts": {
+    "test": "playwright test",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint app components lib tests"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "jszip": "^3.10.2",
+    "lucide-react": "^1.91.0",
+    "next": "^16.5.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-dropzone": "^20.2.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.1",
+    "prettier": "^3.10.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  },
+  "private": true
+}
